@@ -1,4 +1,4 @@
-\# Robot Maze Navigation with Vision and Sonar
+\# Robot Maze Navigation with Vision and Proximity Sensing
 
 
 
@@ -32,7 +32,7 @@ The repository also includes reconstructed maze maps, evaluation artifacts, demo
 
 \- End-to-end workflow from teleoperation to autonomous policy execution
 
-\- Vision and sonar used together for navigation
+\- Vision and proximity sensing used together for navigation
 
 \- Maze reconstruction from logged robot motion and sensor data
 
