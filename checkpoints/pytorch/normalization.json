@@ -1,0 +1,1 @@
+{"labelmap": {"forward": 0, "left": 1, "right": 2}, "image_size": [128, 128], "T": 8, "backbone": "torchvision.mobilenet_v3_small", "note": "PyTorch MariFlow temporal policy (legacy single-CSV, run-split by time gap)"}
