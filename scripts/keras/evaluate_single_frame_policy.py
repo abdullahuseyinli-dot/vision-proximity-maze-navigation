@@ -1,23 +1,5 @@
 #!/usr/bin/env python3
-"""
-tools/eval_model_metrics.py
-
-Evaluate a saved teleop model (.h5/.keras) on a teleop CSV and generate:
-- Overall accuracy and per-class metrics
-- Confusion matrix (PNG + CSV)
-- ROC curves per class
-- Precision–Recall curves per class
-- Probability calibration / confidence histogram
-
-Usage (from project root):
-
-  python ".\\tools\\eval_model_metrics.py" ^
-    --model ".\\snapshots\\model_20251116_104756\\model.h5" ^
-    --csv ".\\labels_cam128_final3.csv" ^
-    --images-root ".\\data_cam128_final3" ^
-    --img-size 128 ^
-    --batch 256
-"""
+"""Evaluate a Keras policy on a captured teleoperation dataset.`n`nThe script exports overall and per-class metrics, a confusion matrix, one-vs-rest`nROC and precision-recall curves, and a confidence histogram."""
 
 import argparse, json, csv
 from pathlib import Path
@@ -42,7 +24,7 @@ from sklearn.metrics import (
 
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 ACTION_CANON = ["forward", "left", "right"]
 ACTION_SYNONYMS = {
@@ -163,7 +145,7 @@ def smart_crop_resize(rgb, out_size: int):
 def load_rows(csv_path: Path, images_root: Path, sonar_max: float):
     """
     Robust reader for CSV with image paths, labels, and sonar.
-    Matches your training script behaviour, including sonar normalization.
+    Mirrors the training data contract, including sonar normalization.
     """
     rows, missing = [], 0
 

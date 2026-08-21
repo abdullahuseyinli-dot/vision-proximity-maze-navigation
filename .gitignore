@@ -1,4 +1,32 @@
+# Python and tooling
 __pycache__/
 *.py[cod]
-.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .ipynb_checkpoints/
+
+# Environments
+.venv/
+venv/
+env/
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local captures and runtime output
+data/teleop/
+runtime/
+logging/
+scripts/teleop/data_cam*/
+scripts/teleop/labels_cam*
+scripts/teleop/goal_pose.json
+scripts/teleop/map_slam.*
+
+# Non-selected checkpoints and local evaluation output
+checkpoints/**/model_*
+checkpoints/**/eval_*/
+*.log

@@ -1,4 +1,5 @@
-# autopilot/run_autopilot_torch.py
+"""Run the temporal policy through the simulator control adapter."""
+
 import os, sys, time, json, csv, argparse, ctypes
 from pathlib import Path
 
@@ -10,14 +11,17 @@ from torch import nn
 from torchvision import models
 
 
-sys.path.append(os.path.dirname(os.path.dirname(__file__)))
-from robot_api import Robot
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+try:
+    from robot_api import Robot
+except ImportError:
+    Robot = None
 
-REPO = Path(__file__).resolve().parents[1]
-TELEOP_DIR = REPO / "teleop"
+TELEOP_DIR = REPO / "data" / "teleop"
 ASSIST_LOG = TELEOP_DIR / "labels_cam128_final2.csv"   
 ASSIST_IMG = TELEOP_DIR / "data_cam128_final2"         
-RUN_DIR = REPO / "logging"
+RUN_DIR = REPO / "runtime"
 
 
 IMG_SIZE = 128
@@ -210,8 +214,8 @@ class MariFlowNet(nn.Module):
 
 def parse_args():
     ap = argparse.ArgumentParser("Autopilot (PyTorch MariFlow temporal policy)")
-    ap.add_argument("--model", default=str(REPO / "model_marflow_torch" / "best.pt"))
-    ap.add_argument("--labelmap", default=str(REPO / "model_marflow_torch" / "labelmap.json"))
+    ap.add_argument("--model", default=str(REPO / "checkpoints" / "pytorch" / "best.pt"))
+    ap.add_argument("--labelmap", default=str(REPO / "checkpoints" / "pytorch" / "labelmap.json"))
     ap.add_argument("--hz", type=float, default=12.0)
     ap.add_argument("--v", type=float, default=2.0)
     ap.add_argument("--assist", action="store_true", help="Enable assisted override (W/A/D).")
@@ -244,7 +248,7 @@ def parse_args():
     ap.add_argument("--steer-gain", type=float, default=0.8,
                     help="Gain for blended steering (only if --blend-steer).")
     ap.add_argument("--turn-slow", type=float, default=0.60,
-                    help="Slow-wheel scale during discrete turns (LEFT/RIGHT). 0.60 is your current behavior.")
+                    help="Slow-wheel scale during discrete turns (LEFT/RIGHT).")
     ap.add_argument("--min-wheel-scale", type=float, default=0.35,
                     help="Clamp for blended wheel speeds so a wheel never stalls.")
     
@@ -252,7 +256,7 @@ def parse_args():
                     help="Stop when inside this axis-aligned box (world meters).")
     ap.add_argument("--auto-goal", action="store_true",
                     help="Infer finish AABB from a CSV/TSV with x,y (last tail%).")
-    ap.add_argument("--auto-goal-from", type=str, default=str(REPO / "labels.csv"))
+    ap.add_argument("--auto-goal-from", type=str, default=str(ASSIST_LOG))
     ap.add_argument("--auto-goal-tail", type=float, default=0.30)
     ap.add_argument("--auto-goal-radius", type=float, default=0.20)
     ap.add_argument("--auto-goal-margin", type=float, default=0.10)
@@ -294,6 +298,10 @@ def main():
     global IMG_SIZE, T_SEQ
 
     args = parse_args()
+    if Robot is None:
+        raise RuntimeError(
+            "robot_api.py is required for simulator control; place the adapter at the repository root."
+        )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"[INFO] device: {device}")
@@ -306,7 +314,7 @@ def main():
     norm_candidates = [
         Path(args.model).with_name("normalization_marflow_torch.json"),
         Path(args.model).with_name("normalization.json"),
-        REPO / "model_marflow_torch" / "normalization_marflow_torch.json",
+        REPO / "checkpoints" / "pytorch" / "normalization.json",
     ]
     for nc in norm_candidates:
         if nc.exists():

@@ -1,26 +1,5 @@
 #!/usr/bin/env python3
-"""
-tools/eval_temporal_torch.py
-
-Evaluate a saved MariFlow temporal PyTorch model on a teleop CSV and generate:
-- Overall accuracy + per-class metrics
-- Confusion matrix (PNG + CSV)
-- ROC curves per class
-- Precision–Recall curves per class
-- Confidence histogram
-- Approximate Expected Calibration Error (ECE)
-
-Usage (from project root "maze"):
-
-  python ".\\tools\\eval_temporal_torch.py" ^
-    --model ".\\model_marflow_torch\\best.pt" ^
-    --labelmap ".\\model_marflow_torch\\labelmap.json" ^
-    --norm ".\\model_marflow_torch\\normalization_marflow_torch.json" ^
-    --csv ".\\labels_cam128_final2.csv" ^
-    --images-root ".\\data_cam128_final2" ^
-    --batch 64 ^
-    --amp
-"""
+"""Evaluate the temporal PyTorch policy on a captured sequence dataset.`n`nThe script exports overall and per-class metrics, a confusion matrix, one-vs-rest`nROC and precision-recall curves, a confidence histogram, and approximate ECE."""
 
 import argparse, json, csv
 from pathlib import Path
@@ -50,7 +29,7 @@ from sklearn.metrics import (
 # Paths / constants (aligned with training/autopilot)
 # ---------------------------------------------------------------------
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD  = (0.229, 0.224, 0.225)
@@ -535,7 +514,7 @@ def main():
     else:
         cand = [
             model_path.with_name("labelmap.json"),
-            ROOT / "model_marflow_torch" / "labelmap.json",
+            ROOT / "checkpoints" / "pytorch" / "labelmap.json",
         ]
         for p in cand:
             if p.exists():

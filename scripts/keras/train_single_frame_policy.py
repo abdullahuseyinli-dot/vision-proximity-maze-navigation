@@ -1,30 +1,20 @@
-# training/train_supervised_from_teleop.py
-# Supervised trainer (image + sonar) with robust paths, class balancing,
-# checkpoints, graceful KeyboardInterrupt save, deeper fine-tune controls,
-# and augmentation-before-preprocess + stratified validation split.
-#
-# Updated:
-# - Looks for new teleop outputs: labels_cam128.csv and preview_full variant
-# - Smarter images-root default: also considers data_cam128 alongside data
-# Existing behaviours preserved.
+"""Train the single-frame image-and-sonar navigation policy."""
 
-import os, json, argparse, csv  # FIX: add csv for tolerant row parsing
+import os, json, argparse, csv
 from pathlib import Path
 import numpy as np, pandas as pd, tensorflow as tf
 from tensorflow import keras
 from tensorflow.keras import layers
-from tensorflow.keras import mixed_precision  # <- NEW: AMP import
+from tensorflow.keras import mixed_precision
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
+TELEOP_DIR = ROOT / "data" / "teleop"
 
 CSV_PREFERRED = [
-    ROOT/"labels_cam128_preview_full.csv",
-    ROOT/"labels_cam128.csv",
-    ROOT/"labels_preview_full.csv",
-    ROOT/"labels.csv",
-    ROOT/"teleop"/"labels_cam128_preview_full.csv",
-    ROOT/"teleop"/"labels_cam128.csv",
-    ROOT/"teleop"/"labels.csv",
+    TELEOP_DIR / "labels_cam128_final2.csv",
+    TELEOP_DIR / "labels_cam128_preview_full.csv",
+    TELEOP_DIR / "labels_cam128.csv",
+    TELEOP_DIR / "labels.csv",
 ]
 
 ACTION_CANON = ["forward","left","right"]
@@ -48,7 +38,7 @@ def parse_args():
     ap.add_argument("--img-size", type=int, default=96)
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--finetune-epochs", type=int, default=8)
-    ap.add_argument("--batch", type=int, default=160)   # RTX 4060 handles this at 96x96; drop at 128 if needed
+    ap.add_argument("--batch", type=int, default=160)
     ap.add_argument("--seed", type=int, default=1337)
     ap.add_argument("--sonar-max", type=float, default=3.0)
     ap.add_argument("--flip-prob", type=float, default=0.25, help="Label-aware LR flip prob (with sonar swap).")
@@ -63,7 +53,7 @@ def parse_args():
     ap.add_argument("--ft-lr", type=float, default=1e-5, help="Fine-tune learning rate.")
     ap.add_argument("--train-bn", action="store_true",
                     help="Also train BatchNorm layers during fine-tune (default: keep BN frozen).")
-    # NEW: optional mixed precision (disabled by default)
+    # Optional mixed precision, disabled by default.
     ap.add_argument("--amp", action="store_true",
                     help="Enable mixed precision (float16 compute on supported NVIDIA GPUs).")
     return ap.parse_args()
@@ -79,7 +69,7 @@ def locate_csv(user_csv: str) -> Path:
     import pandas as pd
     for p in cands:
         try:
-            # FIX: tolerate mixed-width files while sniffing a few rows
+            # Tolerate mixed-width files while sniffing a few rows.
             try:
                 df = pd.read_csv(p, nrows=5)
             except Exception:
@@ -112,12 +102,10 @@ def pick_cols(df):
     return low[img], low[act], sonar
 
 def default_images_root():
-    # Prefer new teleop folder names if present
     cands = [
-        ROOT / "teleop" / "data_cam128",
-        ROOT / "data_cam128",
-        ROOT / "teleop" / "data",
-        ROOT / "data",
+        TELEOP_DIR / "data_cam128_final2",
+        TELEOP_DIR / "data_cam128",
+        TELEOP_DIR / "data",
         ROOT,
     ]
     for c in cands:
@@ -133,9 +121,9 @@ def resolve_path(rel_or_abs: str, images_root: Path) -> Path | None:
         images_root / "data" / p,
         ROOT / p,
         ROOT / "data" / p,
-        ROOT / "teleop" / "data" / p,
-        ROOT / "teleop" / p,
-        ROOT / "teleop" / "data_cam128" / p,
+        TELEOP_DIR / "data" / p,
+        TELEOP_DIR / p,
+        TELEOP_DIR / "data_cam128" / p,
         ROOT / "data_cam128" / p,
     ]
     for t in trials:
@@ -169,10 +157,10 @@ def smart_crop_resize(rgb, out_size: int):
     return _cv2.resize(roi, (out_size, out_size), interpolation=_cv2.INTER_AREA)
 
 def load_rows(csv_path, images_root, sonar_max):
-    """
-    FIX: Robust reader for mixed 18/21-column CSVs.
-    Uses csv.DictReader so rows with *extra* fields (e.g., odom_x, odom_y, odom_theta)
-    are simply ignored for the extra keys; required columns by name still resolve.
+    """Read mixed-width CSV rows by column name.
+
+    Extra fields such as odometry extensions are ignored, while the required
+    image, action, and sonar columns remain stable.
     """
     rows, missing = [], 0
 
@@ -327,7 +315,7 @@ def build_model(img_size):
     x = layers.Concatenate()([x, inp_snr])
     x = layers.Dense(128, activation="relu")(x)
     x = layers.Dropout(0.2)(x)
-    out = layers.Dense(3, activation="softmax", dtype="float32")(x)  # <- NEW: keep logits/probs in FP32 for AMP
+    out = layers.Dense(3, activation="softmax", dtype="float32")(x)
     return keras.Model([inp_img, inp_snr], out), base
 
 class WeightedFocalLoss(keras.losses.Loss):
@@ -392,7 +380,8 @@ def main():
         loss = WeightedFocalLoss(class_weights=class_weights, gamma=a.gamma, label_smoothing=a.label_smoothing)
         cw_for_fit = None
 
-    out = ROOT/"model"; out.mkdir(parents=True, exist_ok=True)
+    out = ROOT / "checkpoints" / "keras"
+    out.mkdir(parents=True, exist_ok=True)
     ckpt_best = keras.callbacks.ModelCheckpoint(
         filepath=str(out/"best.keras"), monitor="val_accuracy", mode="max",
         save_best_only=True, save_weights_only=False, verbose=1
@@ -410,7 +399,7 @@ def main():
         model.fit(ds_tr, validation_data=ds_va, epochs=a.epochs, class_weight=cw_for_fit, callbacks=cbs)
     except KeyboardInterrupt:
         model.save(str(out/"model_interrupt.keras"))
-        print("[INFO] Training interrupted. Saved current model to model/model_interrupt.keras")
+        print(f"[INFO] Training interrupted. Saved current model to {out / 'model_interrupt.keras'}")
         return
 
     model.save(str(out/"model_head.h5"))
@@ -442,7 +431,7 @@ def main():
             )
         except KeyboardInterrupt:
             model.save(str(out/"model_interrupt.keras"))
-            print("[INFO] Fine-tune interrupted. Saved current model to model/model_interrupt.keras")
+            print(f"[INFO] Fine-tune interrupted. Saved current model to {out / 'model_interrupt.keras'}")
             return
     except Exception as e:
         print(f"[WARN] Fine-tune skipped: {e}")
@@ -450,7 +439,8 @@ def main():
     model.save(str(out/"model.h5"))
     (out/"labelmap.json").write_text(json.dumps({"forward":0,"left":1,"right":2}))
     (out/"normalization.json").write_text(json.dumps({"type":"mobilenet_v3","image_size":[a.img_size,a.img_size]}))
-    print("[DONE] -> model/model.h5 (best checkpoint also at model/best.keras)")
+    print(f"[DONE] final model: {out / 'model.h5'}")
+    print(f"[DONE] best checkpoint: {out / 'best.keras'}")
 
 if __name__ == "__main__":
     main()

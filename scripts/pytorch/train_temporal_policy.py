@@ -1,3 +1,5 @@
+"""Train the temporal image-and-sonar navigation policy."""
+
 import os, json, argparse, csv, math, random
 from pathlib import Path
 
@@ -12,18 +14,17 @@ import cv2
 
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
+TELEOP_DIR = ROOT / "data" / "teleop"
 
 
 CSV_PREFERRED = [
-    ROOT / "labels_cam128_final2.csv",
-    ROOT / "teleop" / "labels_cam128_final2.csv",
+    TELEOP_DIR / "labels_cam128_final2.csv",
 ]
 
 
 IMG_ROOT_PREFERRED = [
-    ROOT / "data_cam128_final2",
-    ROOT / "teleop" / "data_cam128_final2",
+    TELEOP_DIR / "data_cam128_final2",
 ]
 
 ACTIONS = ["forward", "left", "right"]
@@ -484,6 +485,8 @@ def eval_one_epoch(model, loader, criterion, device, use_amp, epoch):
 
 def parse_args():
     ap = argparse.ArgumentParser("MariFlow-style temporal trainer (PyTorch, legacy single-CSV)")
+    ap.add_argument("--csv", type=Path, default=None, help="Teleoperation labels CSV.")
+    ap.add_argument("--images-root", type=Path, default=None, help="Root directory for captured images.")
     ap.add_argument("--img-size", type=int, default=128)
     ap.add_argument("--epochs",   type=int, default=20)
     ap.add_argument("--batch",    type=int, default=32)
@@ -530,11 +533,13 @@ def main():
         print("[WARN] --amp requested but CUDA not available; running in float32.")
 
     
-    csv_path = next((p for p in CSV_PREFERRED if p.exists()), None)
-    if csv_path is None:
+    csv_path = args.csv or next((p for p in CSV_PREFERRED if p.exists()), None)
+    if csv_path is None or not csv_path.is_file():
         raise FileNotFoundError(f"Could not find labels_cam128_final2.csv in any of: {CSV_PREFERRED}")
 
-    img_root = next((p for p in IMG_ROOT_PREFERRED if p.exists()), None)
+    img_root = args.images_root or next((p for p in IMG_ROOT_PREFERRED if p.exists()), None)
+    if args.images_root is not None and not args.images_root.is_dir():
+        raise FileNotFoundError(f"Image root does not exist: {args.images_root}")
     if img_root is None:
         img_root = csv_path.parent  
         print(f"[WARN] data_cam128_final2 not found, falling back to {img_root}")
@@ -604,7 +609,7 @@ def main():
         model.parameters(), lr=args.lr, weight_decay=args.weight_decay
     )
 
-    out_dir = ROOT / "model_marflow_torch"
+    out_dir = ROOT / "checkpoints" / "pytorch"
     out_dir.mkdir(parents=True, exist_ok=True)
     best_path  = out_dir / "best.pt"
     final_path = out_dir / "model_final.pt"
@@ -650,7 +655,7 @@ def main():
         "note": "PyTorch MariFlow temporal policy (legacy single-CSV, run-split by time gap)",
     }
     (out_dir / "labelmap.json").write_text(json.dumps(meta["labelmap"]))
-    (out_dir / "normalization_marflow_torch.json").write_text(json.dumps(meta))
+    (out_dir / "normalization.json").write_text(json.dumps(meta))
 
     print(f"[DONE] best model:  {best_path}")
     print(f"[DONE] final model: {final_path}")

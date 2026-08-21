@@ -1,4 +1,5 @@
-# autopilot/run_autopilot.py
+"""Run the single-frame policy through the simulator control adapter."""
+
 import os, sys, time, json, csv, argparse, ctypes
 from pathlib import Path
 import numpy as np
@@ -6,15 +7,17 @@ import cv2
 import pandas as pd
 import tensorflow as tf
 
-# Ensure project root on sys.path so 'robot_api' imports even if run directly
-sys.path.append(os.path.dirname(os.path.dirname(__file__)))
-from robot_api import Robot
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+try:
+    from robot_api import Robot
+except ImportError:
+    Robot = None
 
-REPO = Path(__file__).resolve().parents[1]
-TELEOP_DIR = REPO / "teleop"
-ASSIST_LOG = TELEOP_DIR / "labels_cam128_final.csv"   # was labels.csv
-ASSIST_IMG = TELEOP_DIR / "data_cam128_final"         # was teleop/data
-RUN_DIR = REPO / "logging"
+TELEOP_DIR = REPO / "data" / "teleop"
+ASSIST_LOG = TELEOP_DIR / "labels_cam128_final2.csv"
+ASSIST_IMG = TELEOP_DIR / "data_cam128_final2"
+RUN_DIR = REPO / "runtime"
 
 # Default; will auto-load from normalization.json if present
 IMG_SIZE = 128
@@ -126,7 +129,7 @@ def place_prior(xy, XY, Y, k=50, sigma=0.25):
 def infer_goal_aabb(path_or_default, tail=0.30, radius=0.20, margin=0.10):
     p = Path(path_or_default)
     if not p.exists():
-        for q in [REPO/"teleop"/"labels.csv", REPO/"labels.csv"]:
+        for q in [TELEOP_DIR / "labels_cam128_final2.csv", TELEOP_DIR / "labels.csv"]:
             if q.exists():
                 p = q
                 break
@@ -167,7 +170,7 @@ def infer_goal_aabb(path_or_default, tail=0.30, radius=0.20, margin=0.10):
     return (float(x0), float(y0), float(x1), float(y1))
 
 
-# ---------- NEW: occupancy-map based goal ----------
+# Occupancy-map-based goal inference.
 def load_occupancy_map(path, res=None, origin=None):
     """
     Returns (grid_float_0to1, res_m_per_cell, (ox, oy)).
@@ -243,7 +246,7 @@ def infer_goal_aabb_from_map(map_path, traj_csv, tail=0.30, margin=0.10, res=Non
         return None
 
 # ---------------------------------------------------
-# --- NEW: prefer teleop 'G' goal (goal_pose.json) when available ---
+# Load a goal captured by the teleoperation tool when available.
 def load_goal_aabb_from_goal_pose(json_path: str, margin: float = 0.20):
     p = Path(json_path)
     if not p.exists():
@@ -263,8 +266,8 @@ def load_goal_aabb_from_goal_pose(json_path: str, margin: float = 0.20):
 
 def parse_args():
     ap = argparse.ArgumentParser("Autopilot + place-prior + goal stop (+ assisted)")
-    ap.add_argument("--model", default=str(REPO/"model"/"best.keras"))
-    ap.add_argument("--labelmap", default=str(REPO/"model"/"labelmap.json"))
+    ap.add_argument("--model", default=str(REPO / "checkpoints" / "keras" / "best.keras"))
+    ap.add_argument("--labelmap", default=str(REPO / "checkpoints" / "keras" / "labelmap.json"))
     ap.add_argument("--hz", type=float, default=12.0)
     ap.add_argument("--v",  type=float, default=2.0)
     ap.add_argument("--assist", action="store_true", help="Enable assisted override (W/A/D).")
@@ -282,7 +285,7 @@ def parse_args():
     ap.add_argument("--hyst-delta", type=float, default=0.15, help="Hysteresis margin.")
     ap.add_argument("--turn-margin", type=float, default=0.07, help="Require max(L,R) > FWD + margin to allow turn.")
     ap.add_argument("--min-front-for-turn", type=float, default=1.2, help="If front open more than this, add +0.03 margin to turn.")
-    # NEW: anti-chatter knobs (default OFF → preserves old behavior)
+    # Anti-chatter controls are disabled by default.
     ap.add_argument("--deadband", type=float, default=0.0,
                     help="If |p_r-p_l| < deadband and p_fwd>fwd_gate (and front open), force Forward. 0 disables.")
     ap.add_argument("--fwd-gate", type=float, default=0.55,
@@ -296,14 +299,14 @@ def parse_args():
     ap.add_argument("--steer-gain", type=float, default=0.8,
                     help="Gain for blended steering (only if --blend-steer).")
     ap.add_argument("--turn-slow", type=float, default=0.60,
-                    help="Slow-wheel scale during discrete turns (LEFT/RIGHT). 0.60 is your current behavior.")
+                    help="Slow-wheel scale during discrete turns (LEFT/RIGHT).")
     ap.add_argument("--min-wheel-scale", type=float, default=0.35,
                     help="Clamp for blended wheel speeds so a wheel never stalls.")
     # Goal stop (explicit / auto / map)
     ap.add_argument("--goal-aabb", nargs=4, type=float, default=None, metavar=('X0', 'Y0', 'X1', 'Y1'),
                     help="Stop when inside this axis-aligned box (world meters).")
     ap.add_argument("--auto-goal", action="store_true", help="Infer finish AABB from a CSV/TSV with x,y (last tail%).")
-    ap.add_argument("--auto-goal-from", type=str, default=str(REPO/"labels.csv"))
+    ap.add_argument("--auto-goal-from", type=str, default=str(ASSIST_LOG))
     ap.add_argument("--auto-goal-tail", type=float, default=0.30)
     ap.add_argument("--auto-goal-radius", type=float, default=0.20)
     ap.add_argument("--auto-goal-margin", type=float, default=0.10)
@@ -321,7 +324,7 @@ def parse_args():
     ap.add_argument("--map-res", type=float, default=None, help="Meters per cell if map is an image.")
     ap.add_argument("--map-origin-x", type=float, default=None, help="World X of grid[0,0] (if image).")
     ap.add_argument("--map-origin-y", type=float, default=None, help="World Y of grid[0,0] (if image).")
-    # NEW: prefer 'G' goal JSON + arming/debounce
+    # Teleoperation goal JSON and arming/debounce controls.
     ap.add_argument("--goal-from-json", type=str, default=str(TELEOP_DIR/"goal_pose.json"),
                     help="Path to teleop goal_pose.json (pressed 'G'); if present, used with highest priority.")
     ap.add_argument("--goal-json-margin", type=float, default=0.20,
@@ -339,6 +342,10 @@ def parse_args():
 
 def main():
     args = parse_args()
+    if Robot is None:
+        raise RuntimeError(
+            "robot_api.py is required for simulator control; place the adapter at the repository root."
+        )
     global IMG_SIZE  # ensure declared before any use
 
     # load model
@@ -346,7 +353,7 @@ def main():
     labelmap = json.load(open(args.labelmap, "r"))
     inv = {v: k for k, v in labelmap.items()}
 
-    # Auto-read image size from normalization.json (saves resizing mismatch headaches)
+    # Load the image size recorded beside the checkpoint.
     try:
         norm_path = Path(args.model).with_name("normalization.json")
         if norm_path.exists():
@@ -427,7 +434,7 @@ def main():
     ema_logits = None
     last_action = FORWARD
 
-    # NEW: small state for anti-chatter
+    # State for anti-chatter controls.
     action_hold = 0
     turn_commit_ctr = 0
 
@@ -438,7 +445,7 @@ def main():
     open_counter, goal_counter = 0, 0
     XY_hist = []
 
-    # NEW: goal arming state (defaults keep legacy behavior if all zeros)
+    # Goal-arming state; zero-valued controls disable arming delays.
     t_start = time.time()
     x0_start, y0_start, _ = bot.get_pose()
     step_count = 0
@@ -492,7 +499,7 @@ def main():
             want_turn = max(p_l, p_r) > (p_f + margin)
             best = int(np.argmax(p_ema))
 
-            # --- NEW: deadband + commit + debounce for anti-chatter ---
+            # Apply deadband, turn commitment, and action debounce.
             cand = FORWARD if not want_turn else (best if p_ema[best] > p_ema[last_action] + args.hyst_delta else last_action)
 
             # deadband: force forward when L/R nearly tied and forward confident in open corridor
@@ -548,7 +555,7 @@ def main():
                 dy = XY_hist[-1][1] - XY_hist[0][1]
                 stuck = (dx*dx + dy*dy) < (STUCK_DIST*STUCK_DIST)
 
-            # NEW: goal arming + debounce
+            # Apply goal arming and debounce.
             step_count += 1
             dist_from_start = ((x - x0_start)**2 + (y - y0_start)**2) ** 0.5
             need_arm = (args.goal_arm_steps > 0) or (args.goal_min_seconds > 0.0) or (args.goal_min_dist > 0.0)

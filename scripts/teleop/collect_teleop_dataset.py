@@ -1,4 +1,6 @@
-import csv, time, argparse, threading, queue, ctypes, json, math
+"""Collect synchronized teleoperation frames, actions, ranges, and poses."""
+
+import csv, time, argparse, threading, queue, ctypes, json, math, sys
 import numpy as np
 from pathlib import Path
 import cv2
@@ -10,22 +12,26 @@ try:
 except Exception:
     HAVE_TABULATE = False
 
-from robot_api import Robot
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT))
+try:
+    from robot_api import Robot
+except ImportError:
+    Robot = None
+
+TELEOP_DIR = REPO_ROOT / "data" / "teleop"
+
+DEFAULT_OUT = TELEOP_DIR / "data_cam128_final2"
+DEFAULT_LOG = TELEOP_DIR / "labels_cam128_final2.csv"
+DEFAULT_GOAL_JSON = TELEOP_DIR / "goal_pose.json"
+DEFAULT_MAP_NPZ = TELEOP_DIR / "map_slam.npz"
+DEFAULT_MAP_PNG = TELEOP_DIR / "map_slam.png"
 
 
-SCRIPT_DIR  = Path(__file__).resolve().parent
-
-DEFAULT_OUT = SCRIPT_DIR / "data_cam128_final2"           
-DEFAULT_LOG = SCRIPT_DIR / "labels_cam128_final2.csv"    
-DEFAULT_GOAL_JSON = SCRIPT_DIR / "goal_pose.json"        
-DEFAULT_MAP_NPZ = SCRIPT_DIR / "map_slam.npz"            
-DEFAULT_MAP_PNG = SCRIPT_DIR / "map_slam.png"
-
-
-DEFAULT_TSV_PREVIEW = SCRIPT_DIR / "labels_cam128_preview_grid.txt"
-DEFAULT_MD_PREVIEW  = SCRIPT_DIR / "labels_cam128_preview_table.md"
+DEFAULT_TSV_PREVIEW = TELEOP_DIR / "labels_cam128_preview_grid.txt"
+DEFAULT_MD_PREVIEW  = TELEOP_DIR / "labels_cam128_preview_table.md"
 DEFAULT_PREVIEW_ROWS = 250
-DEFAULT_CSV_PREVIEW  = SCRIPT_DIR / "labels_cam128_preview_full.csv"
+DEFAULT_CSV_PREVIEW  = TELEOP_DIR / "labels_cam128_preview_full.csv"
 
 
 try:
@@ -303,7 +309,7 @@ def main():
     ap.add_argument('--map_res',    type=float, default=0.05)
     ap.add_argument('--fwd_ratio',  type=float, default=0.80,
                     help='(unused now) old forward debias parameter')
-    # ---- NEW: corner-guard flags (opt-in) ----
+    # Optional corner guard.
     ap.add_argument('--corner_guard', action='store_true',
                     help='Skip saving FORWARD frames near orthogonal corners (front close + side open).')
     ap.add_argument('--fwd_min_front', type=float, default=0.55,
@@ -312,6 +318,10 @@ def main():
                     help='Side/diag distance (m) considered "open" next to a near front wall (for --corner_guard).')
     # ------------------------------------------
     args = ap.parse_args()
+    if Robot is None:
+        raise RuntimeError(
+            "robot_api.py is required for simulator control; place the adapter at the repository root."
+        )
 
     out_dir = Path(args.out); ensure_class_dirs(out_dir)
     log_path = Path(args.log); log_path.parent.mkdir(parents=True, exist_ok=True)

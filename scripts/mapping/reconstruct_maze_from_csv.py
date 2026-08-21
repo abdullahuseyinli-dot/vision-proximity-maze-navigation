@@ -12,11 +12,11 @@ Also exports filtered hit endpoints to CSV.
 
 Usage
 -----
-# From project root (CSV at project root; script in tools/)
-python tools/plot_maze_from_csv.py
+# From the project root, using the default capture location
+python scripts/mapping/reconstruct_maze_from_csv.py
 
-# Or with an explicit path
-python tools/plot_maze_from_csv.py "C:\\...\\labels_cam128_final2.csv"
+# Or specify a capture explicitly
+python scripts/mapping/reconstruct_maze_from_csv.py data/teleop/labels_cam128_final2.csv
 """
 
 import math
@@ -500,7 +500,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "csv",
         nargs="?",
-        help="Path to CSV (defaults to ../labels_cam128_final2.csv relative to this script)",
+        help="Path to CSV (default: data/teleop/labels_cam128_final2.csv)",
     )
     parser.add_argument("--no-density", action="store_true", help="Disable density heatmap")
     parser.add_argument("--no-edges", action="store_true", help="Disable edges on density (enabled by default)")
@@ -559,12 +559,12 @@ if __name__ == "__main__":
         csv_path = Path(args.csv).resolve()
     else:
         
-        script_dir = Path(__file__).resolve().parent
-        csv_path = (script_dir.parent / "labels_cam128_final2.csv").resolve()
+        repository = Path(__file__).resolve().parents[2]
+        csv_path = repository / "data" / "teleop" / "labels_cam128_final2.csv"
 
     if not csv_path.exists():
         print(f"[ERROR] CSV not found: {csv_path}")
-        print(r'  python scripts/mapping/reconstruct_maze_from_csv.py data/teleop/labels_cam128_final2.csv')
+        print("  python scripts/mapping/reconstruct_maze_from_csv.py data/teleop/labels_cam128_final2.csv")
         raise SystemExit(2)
 
     plot_maze_from_csv(

@@ -218,7 +218,7 @@ function out = plot_maze_from_csv_matlab(csvPath, varargin)
     out.xlims      = xlims;
     out.ylims      = ylims;
     
-    % ---- brief console summary (useful for your report) ----
+    % ---- concise console summary ----
     fprintf('Caps used (m): front=%.3f, fl=%.3f, fr=%.3f, left=%.3f, right=%.3f\n', ...
         cap_front,cap_fl,cap_fr,cap_left,cap_right);
     fprintf('Saved: %s\n       %s\n', pngHits, pngFull);
@@ -274,5 +274,3 @@ function out = plot_maze_from_csv_matlab(csvPath, varargin)
         end
         cells = cells(1:k,:);
     end
-    
-    
