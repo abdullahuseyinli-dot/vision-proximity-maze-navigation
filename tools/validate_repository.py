@@ -13,7 +13,9 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 
 REQUIRED_FILES = (
+    "LICENSE",
     "README.md",
+    "THIRD_PARTY_NOTICES.md",
     "checkpoints/keras/best.keras",
     "checkpoints/keras/labelmap.json",
     "checkpoints/keras/normalization.json",
@@ -131,12 +133,33 @@ def validate_public_sources() -> None:
         require("checkpoints" in source, f"{relative} does not use published checkpoint defaults")
 
 
+def validate_licensing() -> None:
+    license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    for marker in (
+        "MIT License",
+        "Copyright (c) 2026 Abdulla Huseyinli",
+        "Permission is hereby granted, free of charge",
+        'THE SOFTWARE IS PROVIDED "AS IS"',
+    ):
+        require(marker in license_text, f"LICENSE is missing: {marker}")
+
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    for marker in (
+        "keras-team/keras",
+        "tensorflow/tensorflow",
+        "pytorch/vision",
+        "IMAGENET1K_V1",
+    ):
+        require(marker in notices, f"third-party notice is missing: {marker}")
+
+
 def main() -> None:
     validate_readme_and_files()
     validate_metrics("keras")
     validate_metrics("pytorch")
     validate_checkpoint_contract()
     validate_public_sources()
+    validate_licensing()
     print("Repository validation passed.")
 
 

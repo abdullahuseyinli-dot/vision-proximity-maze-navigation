@@ -185,3 +185,9 @@ python tools/validate_repository.py
   episode-level success, collision, path-efficiency, or intervention rate is
   available.
 - Simulator behavior does not establish safe transfer to physical hardware.
+
+## License
+
+Original source code and documentation are licensed under the [MIT License](LICENSE).
+Pretrained components and the derived checkpoints retain applicable upstream terms;
+see [the third-party notices](THIRD_PARTY_NOTICES.md).
