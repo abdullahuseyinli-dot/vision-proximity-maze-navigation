@@ -6,28 +6,9 @@ A simulator-oriented robot navigation pipeline covering teleoperated data
 collection, sonar-assisted map reconstruction, multimodal imitation learning,
 offline policy evaluation, and bounded autonomous execution.
 
-![Reconstructed maze](artifacts/maps/labels_cam128_maze_full.png)
+![Navigation architecture](assets/navigation_pipeline.png)
 
 ## System overview
-
-```text
-camera + five proximity readings + odometry
-                    │
-                    ▼
-       teleoperation and labeled capture
-                    │
-          ┌─────────┴──────────┐
-          ▼                    ▼
- single-frame policy     temporal policy
- (Keras/MobileNetV3)   (PyTorch/MobileNetV3 + GRU)
-          └─────────┬──────────┘
-                    ▼
- probability smoothing and action hysteresis
-                    ▼
- proximity, dead-end, stuck, and goal checks
-                    ▼
- bounded differential-drive commands and final stop
-```
 
 The public release includes both selected checkpoints, evaluation summaries,
 confusion matrices, calibration diagnostics, reconstructed maps, and demo
@@ -65,6 +46,10 @@ artifacts:
 - **Runtime filtering:** EMA smoothing, hysteresis, action hold/commit logic,
   proximity-based speed reduction, dead-end/stuck detection, goal debounce,
   operator override, and a fail-safe final motor stop.
+
+The reconstructed occupancy evidence remains available as a mapping diagnostic:
+
+![Reconstructed maze](artifacts/maps/labels_cam128_maze_full.png)
 
 ## Environment setup
 
